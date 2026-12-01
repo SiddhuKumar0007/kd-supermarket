@@ -166,6 +166,8 @@ export const AdminDashboard: React.FC = () => {
   // Direct Image Upload States
   const [isUploadingImage, setIsUploadingImage] = useState(false);
   const [imageInputMode, setImageInputMode] = useState<'upload' | 'url'>('upload');
+  const [isSavingProduct, setIsSavingProduct] = useState(false);
+  const savingProductRef = React.useRef(false);
 
   // Brand Suggestions & Last Chosen Brand
   const [brandDropdownOpen, setBrandDropdownOpen] = useState(false);
@@ -630,33 +632,57 @@ export const AdminDashboard: React.FC = () => {
     }
   };
 
-  // Product Add / Update
+  // Product Add / Update (with strict double-submit lock + variant sync)
   const handleSaveProduct = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (savingProductRef.current) return;
+    if (!productForm.name.trim()) {
+      showToast('Please enter a product title', 'error');
+      return;
+    }
+
+    savingProductRef.current = true;
+    setIsSavingProduct(true);
     try {
-      if (!productForm.name.trim()) {
-        showToast('Please enter a product title', 'error');
-        return;
-      }
       const finalCategory = productForm.category || ALL_STORE_CATEGORIES[0];
       const finalBrand = productForm.brand.trim() || lastUsedBrand || 'KD Supermarket';
-      const finalForm = {
+      const finalPrice = Number(productForm.price) > 0 ? Number(productForm.price) : 10;
+      const finalMrp = Number(productForm.mrp) >= finalPrice ? Number(productForm.mrp) : finalPrice;
+      const finalStock = Number(productForm.stock) >= 0 ? Number(productForm.stock) : 50;
+      const finalInStock = productForm.inStock && finalStock > 0;
+      const finalDiscount = finalMrp > finalPrice ? Math.round(((finalMrp - finalPrice) / finalMrp) * 100) : 0;
+
+      const finalForm: any = {
         ...productForm,
+        name: productForm.name.trim(),
         brand: finalBrand,
         category: finalCategory,
         image: productForm.image || 'https://images.unsplash.com/photo-1542838132-92c53300491e?auto=format&fit=crop&w=600&q=80',
-        price: Number(productForm.price) || 10,
-        mrp: Number(productForm.mrp) || Number(productForm.price) || 10,
-        stock: Number(productForm.stock) >= 0 ? Number(productForm.stock) : 50,
+        price: finalPrice,
+        mrp: finalMrp,
+        discount: finalDiscount,
+        stock: finalStock,
+        inStock: finalInStock,
       };
 
       if (editingProduct) {
+        if (!editingProduct.variants || editingProduct.variants.length <= 1) {
+          const baseVar = editingProduct.variants?.[0] || { id: `v-${editingProduct.id}` };
+          finalForm.variants = [{
+            ...baseVar,
+            size: finalForm.packSize || '1 Unit',
+            price: finalPrice,
+            mrp: finalMrp,
+            stock: finalStock,
+            inStock: finalInStock
+          }];
+        }
         const updated = await api.updateProduct(editingProduct.id, finalForm);
         setProducts(prev => prev.map(p => p.id === editingProduct.id ? updated : p));
         showToast('Product updated successfully! 🟢', 'success');
       } else {
         const created = await api.addProduct(finalForm);
-        setProducts(prev => [created, ...prev]);
+        setProducts(prev => [created, ...prev.filter(p => p.id !== created.id)]);
         showToast('New product added to store catalogue! 🛒', 'success');
       }
       rememberSelectedBrand(finalBrand);
@@ -666,6 +692,9 @@ export const AdminDashboard: React.FC = () => {
     } catch (e: any) {
       console.error('Failed to save product', e);
       showToast(e.message || 'Failed to save product', 'error');
+    } finally {
+      savingProductRef.current = false;
+      setIsSavingProduct(false);
     }
   };
 
@@ -3123,10 +3152,24 @@ export const AdminDashboard: React.FC = () => {
               </div>
 
               <div className="sticky bottom-0 bg-white pt-3 pb-1 border-t border-gray-100 flex gap-2">
-                <button type="submit" className="flex-1 py-2.5 bg-forest hover:bg-forest-dark text-white rounded-xl font-bold transition-colors shadow">
-                  {editingProduct ? 'Save Changes' : 'Create Product'}
+                <button
+                  type="submit"
+                  disabled={isSavingProduct || isUploadingImage}
+                  className="flex-1 py-2.5 bg-forest hover:bg-forest-dark disabled:opacity-60 disabled:cursor-not-allowed text-white rounded-xl font-bold transition-colors shadow flex items-center justify-center gap-2"
+                >
+                  {isSavingProduct && <Loader2 className="w-4 h-4 animate-spin" />}
+                  <span>
+                    {isSavingProduct
+                      ? (editingProduct ? 'Saving...' : 'Creating...')
+                      : (editingProduct ? 'Save Changes' : 'Create Product')}
+                  </span>
                 </button>
-                <button type="button" onClick={() => setIsProductModalOpen(false)} className="px-4 py-2.5 bg-gray-100 hover:bg-gray-200 text-charcoal rounded-xl font-bold transition-colors">
+                <button
+                  type="button"
+                  disabled={isSavingProduct}
+                  onClick={() => setIsProductModalOpen(false)}
+                  className="px-4 py-2.5 bg-gray-100 hover:bg-gray-200 text-charcoal rounded-xl font-bold transition-colors"
+                >
                   Cancel
                 </button>
               </div>

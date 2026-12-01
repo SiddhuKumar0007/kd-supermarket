@@ -14,7 +14,10 @@ export const ProductCard: React.FC<ProductCardProps> = ({ product }) => {
     product.variants?.[0]?.id || ''
   );
 
-  const activeVariant = product.variants?.find(v => v.id === selectedVariantId) || product.variants?.[0];
+  const hasMultipleVariants = Boolean(product.variants && product.variants.length > 1);
+  const activeVariant = hasMultipleVariants
+    ? (product.variants!.find(v => v.id === selectedVariantId) || product.variants![0])
+    : null;
   const price = activeVariant ? activeVariant.price : product.price;
   const mrp = activeVariant ? activeVariant.mrp : product.mrp;
   const packSize = activeVariant ? activeVariant.size : product.packSize;

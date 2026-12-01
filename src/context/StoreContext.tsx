@@ -154,15 +154,13 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   const addToCart = (product: Product, quantity: number = 1, variantId?: string) => {
     setCart(prev => {
-      let chosenVariant = product.variants?.[0];
-      if (variantId && product.variants) {
-        const found = product.variants.find(v => v.id === variantId);
-        if (found) chosenVariant = found;
-      }
+      const hasMultipleVariants = Boolean(product.variants && product.variants.length > 1);
+      const chosenVariant = hasMultipleVariants
+        ? (variantId ? product.variants!.find(v => v.id === variantId) : undefined) || product.variants![0]
+        : undefined;
 
-      const itemKey = variantId || product.id;
       const existingIndex = prev.findIndex(item =>
-        item.productId === product.id && (variantId ? item.variantId === variantId : true)
+        item.productId === product.id && (chosenVariant?.id ? item.variantId === chosenVariant.id : !item.variantId || item.variantId === variantId)
       );
 
       const price = chosenVariant ? chosenVariant.price : product.price;

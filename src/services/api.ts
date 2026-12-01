@@ -301,29 +301,37 @@ export const api = {
     const cats = getLocalCategories();
     const matchedCat = cats.find(c => c.name === productData.category);
 
+    const price = productData.price !== undefined ? Number(productData.price) : 100;
+    const mrp = productData.mrp !== undefined ? Math.max(price, Number(productData.mrp)) : price;
+    const stock = productData.stock !== undefined ? Math.max(0, Number(productData.stock)) : 50;
+    const inStock = productData.inStock !== undefined ? Boolean(productData.inStock) : stock > 0;
+    const packSize = productData.packSize || '1 Unit';
+    const discount = mrp > price ? Math.round(((mrp - price) / mrp) * 100) : 0;
+    const prodId = productData.id || `p-${Date.now()}`;
+
     const newProduct: Product = {
-      id: `p-${Date.now()}`,
-      name: productData.name || 'Untitled Product',
+      id: prodId,
+      name: (productData.name || 'Untitled Product').trim(),
       brand: productData.brand || 'KD Supermarket',
       category: productData.category || 'Rice, Atta & Grains',
       categoryId: matchedCat?.id || 'cat-1',
       subcategory: productData.subcategory || 'General',
-      packSize: productData.packSize || '1 Unit',
+      packSize,
       variants: productData.variants || [
         {
-          id: `v-${Date.now()}`,
-          size: productData.packSize || '1 Unit',
-          price: Number(productData.price) || 100,
-          mrp: Number(productData.mrp) || 120,
-          stock: Number(productData.stock) || 50,
-          inStock: (Number(productData.stock) || 50) > 0
+          id: `v-${prodId}`,
+          size: packSize,
+          price,
+          mrp,
+          stock,
+          inStock
         }
       ],
-      price: Number(productData.price) || 100,
-      mrp: Number(productData.mrp) || 120,
-      discount: Math.round(((Number(productData.mrp || 120) - Number(productData.price || 100)) / Number(productData.mrp || 120)) * 100) || 0,
-      stock: Number(productData.stock) || 50,
-      inStock: (Number(productData.stock) || 50) > 0,
+      price,
+      mrp,
+      discount,
+      stock,
+      inStock,
       rating: 4.8,
       reviewsCount: 1,
       sku: productData.sku || `KD-GEN-${Math.floor(100 + Math.random() * 900)}`,
@@ -343,6 +351,7 @@ export const api = {
         const saved = await res.json();
         const prods = getLocalProducts().filter(p => p.id !== saved.id);
         saveLocalProducts([saved, ...prods]);
+        if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('kd-products-updated'));
         return saved;
       }
       throw new Error(await parseApiError(res, 'Failed to add product to database'));
@@ -369,6 +378,7 @@ export const api = {
           prods.unshift(saved);
         }
         saveLocalProducts(prods);
+        if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('kd-products-updated'));
         return saved;
       }
       throw new Error(await parseApiError(res, 'Failed to update product in database'));
@@ -387,6 +397,7 @@ export const api = {
       if (res.ok) {
         const prods = getLocalProducts().filter(p => p.id !== id);
         saveLocalProducts(prods);
+        if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('kd-products-updated'));
         return true;
       }
       throw new Error(await parseApiError(res, 'Failed to delete product from database'));

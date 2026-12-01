@@ -31,8 +31,8 @@ export const CatalogPage: React.FC = () => {
   // Filters
   const [selectedBrand, setSelectedBrand] = useState<string>('all');
   const [inStockOnly, setInStockOnly] = useState(false);
-  const [sortBy, setSortBy] = useState<string>('popularity');
-  const [priceRange, setPriceRange] = useState<number>(1000);
+  const [sortBy, setSortBy] = useState<string>('newest');
+  const [priceRange, setPriceRange] = useState<number>(10000);
   const [mobileFilterOpen, setMobileFilterOpen] = useState(false);
 
   useEffect(() => {
@@ -57,6 +57,22 @@ export const CatalogPage: React.FC = () => {
       }
     }
     fetchData();
+    const onProductsUpdated = () => fetchData();
+    const onFocusSync = () => {
+      if (document.visibilityState === 'visible') fetchData();
+    };
+    const pollTimer = setInterval(() => {
+      if (document.visibilityState === 'visible') fetchData();
+    }, 5000);
+    window.addEventListener('kd-products-updated', onProductsUpdated);
+    window.addEventListener('focus', onFocusSync);
+    document.addEventListener('visibilitychange', onFocusSync);
+    return () => {
+      clearInterval(pollTimer);
+      window.removeEventListener('kd-products-updated', onProductsUpdated);
+      window.removeEventListener('focus', onFocusSync);
+      document.removeEventListener('visibilitychange', onFocusSync);
+    };
   }, [selectedCategory, searchQuery, sortBy, inStockOnly]);
 
   // Extract unique brands
@@ -74,8 +90,8 @@ export const CatalogPage: React.FC = () => {
     setSelectedBrand('all');
     setInStockOnly(false);
     setSearchQuery('');
-    setSortBy('popularity');
-    setPriceRange(1000);
+    setSortBy('newest');
+    setPriceRange(10000);
   };
 
   return (
@@ -221,16 +237,16 @@ export const CatalogPage: React.FC = () => {
             </div>
             <input
               type="range"
-              min="30"
-              max="1000"
-              step="10"
+              min="10"
+              max="10000"
+              step="50"
               value={priceRange}
               onChange={(e) => setPriceRange(Number(e.target.value))}
               className="w-full accent-forest cursor-pointer"
             />
             <div className="flex justify-between text-[10px] text-charcoal-muted">
-              <span>₹30</span>
-              <span>₹1000</span>
+              <span>₹10</span>
+              <span>₹10000</span>
             </div>
           </div>
 

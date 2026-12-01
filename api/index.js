@@ -389,9 +389,10 @@ export default async function handler(req, res) {
 
       const sortParam = urlObj.searchParams.get('sort');
       let sort = { _id: -1 };
-      if (sortParam === 'price_asc') sort = { price: 1 };
-      if (sortParam === 'price_desc') sort = { price: -1 };
-      if (sortParam === 'name_asc') sort = { name: 1 };
+      if (sortParam === 'price_asc' || sortParam === 'price-low') sort = { price: 1 };
+      if (sortParam === 'price_desc' || sortParam === 'price-high') sort = { price: -1 };
+      if (sortParam === 'name_asc' || sortParam === 'name') sort = { name: 1 };
+      if (sortParam === 'rating') sort = { rating: -1 };
 
       const products = await col.find(filter).sort(sort).toArray();
       return sendJson(res, 200, products);
@@ -413,11 +414,35 @@ export default async function handler(req, res) {
 
       if (method === 'PUT') {
         if (!requireAdmin(req, res)) return;
+        const existing = await col.findOne(query);
+        if (!existing) return sendJson(res, 404, { error: 'Product not found' });
+
         const updates = await parseBody(req);
         delete updates._id;
+
+        const nextPrice = updates.price !== undefined ? Number(updates.price) : Number(existing.price);
+        const nextMrp = updates.mrp !== undefined ? Number(updates.mrp) : (updates.price !== undefined && Number(existing.mrp) < nextPrice ? nextPrice : Number(existing.mrp || nextPrice));
+        const nextPackSize = updates.packSize !== undefined ? String(updates.packSize) : (existing.packSize || '1 Unit');
+        const nextStock = updates.stock !== undefined ? Number(updates.stock) : Number(existing.stock ?? 0);
+        const nextInStock = updates.inStock !== undefined ? Boolean(updates.inStock) : nextStock > 0;
+
+        updates.discount = nextMrp > nextPrice ? Math.round(((nextMrp - nextPrice) / nextMrp) * 100) : 0;
+
+        // Keep single-variant array synchronized with top-level price/mrp/packSize/stock/inStock
+        if (!updates.variants && (!Array.isArray(existing.variants) || existing.variants.length <= 1)) {
+          const baseVariant = (Array.isArray(existing.variants) && existing.variants[0]) || { id: `v-${existing.id || Date.now()}` };
+          updates.variants = [{
+            ...baseVariant,
+            size: nextPackSize,
+            price: nextPrice,
+            mrp: nextMrp,
+            stock: nextStock,
+            inStock: nextInStock
+          }];
+        }
+
         await col.updateOne(query, { $set: updates });
         const updated = await col.findOne(query);
-        if (!updated) return sendJson(res, 404, { error: 'Product not found' });
         return sendJson(res, 200, updated);
       }
 
@@ -430,25 +455,50 @@ export default async function handler(req, res) {
       }
     }
 
-    // 7. Add Product (Admin Only)
+    // 7. Add Product (Admin Only, idempotent duplicate guard)
     if (pathname === '/api/products' && method === 'POST') {
       if (!requireAdmin(req, res)) return;
       const col = db.collection('products');
       const body = await parseBody(req);
+
+      const prodId = body.id ? String(body.id).trim() : `p-${Date.now()}`;
+      const existingById = await col.findOne({ id: prodId });
+      if (existingById) {
+        return sendJson(res, 200, existingById);
+      }
+
+      const trimmedName = String(body.name || 'Untitled Product').trim();
+      const packSize = String(body.packSize || '1 Unit').trim();
+      const recentCutoff = new Date(Date.now() - 30 * 1000).toISOString();
+      const recentDuplicate = await col.findOne({
+        name: { $regex: `^${escapeRegex(trimmedName)}$`, $options: 'i' },
+        packSize,
+        createdAt: { $gte: recentCutoff }
+      });
+      if (recentDuplicate) {
+        return sendJson(res, 200, recentDuplicate);
+      }
+
+      const price = body.price !== undefined && body.price !== '' ? Number(body.price) : 100;
+      const mrp = body.mrp !== undefined && body.mrp !== '' ? Math.max(price, Number(body.mrp)) : price;
+      const stock = body.stock !== undefined && body.stock !== '' ? Math.max(0, Number(body.stock)) : 50;
+      const inStock = body.inStock !== undefined ? Boolean(body.inStock) : stock > 0;
+      const discount = mrp > price ? Math.round(((mrp - price) / mrp) * 100) : 0;
+
       const newProduct = {
-        id: body.id || `p-${Date.now()}`,
-        name: body.name || 'Untitled Product',
+        id: prodId,
+        name: trimmedName,
         brand: body.brand || 'KD Supermarket',
         category: body.category || 'Other General Store Products',
         categoryId: body.categoryId || 'cat-20',
         subcategory: body.subcategory || 'General',
-        packSize: body.packSize || '1 Unit',
-        variants: body.variants || [{ id: `v-${Date.now()}`, size: body.packSize || '1 Unit', price: Number(body.price) || 100, mrp: Number(body.mrp) || 120, stock: Number(body.stock) || 50, inStock: true }],
-        price: Number(body.price) || 100,
-        mrp: Number(body.mrp) || 120,
-        discount: Math.round(((Number(body.mrp) - Number(body.price)) / Number(body.mrp)) * 100) || 0,
-        stock: Number(body.stock) || 50,
-        inStock: (Number(body.stock) || 50) > 0,
+        packSize,
+        variants: [{ id: `v-${prodId}`, size: packSize, price, mrp, stock, inStock }],
+        price,
+        mrp,
+        discount,
+        stock,
+        inStock,
         rating: 4.8,
         reviewsCount: 1,
         sku: body.sku || `KD-GEN-${Math.floor(100 + Math.random() * 900)}`,
@@ -534,9 +584,9 @@ export default async function handler(req, res) {
 
           let itemPrice = Number(prod.price) || 0;
           let variantName = prod.packSize || '1 Unit';
-          if (item.variantId && Array.isArray(prod.variants)) {
+          if (item.variantId && Array.isArray(prod.variants) && prod.variants.length > 1) {
             const v = prod.variants.find(vr => vr.id === item.variantId);
-            if (v && v.price) {
+            if (v && v.price !== undefined) {
               itemPrice = Number(v.price);
               variantName = v.size || variantName;
             }

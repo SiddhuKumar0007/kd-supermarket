@@ -178,10 +178,17 @@ export const HomePage: React.FC = () => {
     const onFocusSync = () => {
       if (document.visibilityState === 'visible') loadData();
     };
+    const onProductsUpdated = () => loadData();
+    const pollTimer = setInterval(() => {
+      if (document.visibilityState === 'visible') loadData();
+    }, 5000);
     window.addEventListener('focus', onFocusSync);
+    window.addEventListener('kd-products-updated', onProductsUpdated);
     document.addEventListener('visibilitychange', onFocusSync);
     return () => {
+      clearInterval(pollTimer);
       window.removeEventListener('focus', onFocusSync);
+      window.removeEventListener('kd-products-updated', onProductsUpdated);
       document.removeEventListener('visibilitychange', onFocusSync);
     };
   }, []);
@@ -585,7 +592,36 @@ export const HomePage: React.FC = () => {
         </div>
       </section>
 
+      {/* 3b. Newly Added / Latest Store Arrivals (Shows newly added products immediately!) */}
+      {latestArrivals.length > 0 && (
+        <section className="max-w-7xl mx-auto px-4 space-y-3 sm:space-y-6">
+          <div className="flex items-center justify-between border-b border-gray-200 pb-2 sm:pb-3">
+            <div>
+              <span className="text-[10px] sm:text-xs font-bold text-forest uppercase tracking-wider flex items-center gap-1">
+                <span>⚡ Freshly Stocked</span>
+              </span>
+              <h2 className="font-heading font-extrabold text-lg sm:text-2xl text-charcoal">
+                New Arrivals & Store Picks
+              </h2>
+            </div>
+            <button
+              onClick={() => setCurrentView('catalog')}
+              className="text-[11px] sm:text-xs font-bold text-forest hover:underline"
+            >
+              View All ({products.length}) →
+            </button>
+          </div>
+
+          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2 sm:gap-3.5">
+            {latestArrivals.map((prod) => (
+              <ProductCard key={prod.id} product={prod} />
+            ))}
+          </div>
+        </section>
+      )}
+
       {/* 4. Best Sellers */}
+      {bestSellers.length > 0 && (
       <section className="max-w-7xl mx-auto px-4 space-y-3 sm:space-y-6">
         <div className="flex items-center justify-between border-b border-gray-200 pb-2 sm:pb-3">
           <div>
@@ -610,6 +646,7 @@ export const HomePage: React.FC = () => {
           ))}
         </div>
       </section>
+      )}
 
       {/* 5. Special Promotional Offers Banner */}
       <section className="max-w-7xl mx-auto px-4">
