@@ -40,7 +40,9 @@ import {
   VolumeX,
   Power,
   Eye,
-  Radio
+  Radio,
+  ChevronDown,
+  History
 } from 'lucide-react';
 import { useStore } from '../context/StoreContext';
 import { api } from '../services/api';
@@ -164,6 +166,79 @@ export const AdminDashboard: React.FC = () => {
   // Direct Image Upload States
   const [isUploadingImage, setIsUploadingImage] = useState(false);
   const [imageInputMode, setImageInputMode] = useState<'upload' | 'url'>('upload');
+
+  // Brand Suggestions & Last Chosen Brand
+  const [brandDropdownOpen, setBrandDropdownOpen] = useState(false);
+  const brandWrapperRef = React.useRef<HTMLDivElement>(null);
+  const [lastUsedBrand, setLastUsedBrand] = useState<string>(() => {
+    try {
+      return localStorage.getItem('kd_last_brand') || '';
+    } catch {
+      return '';
+    }
+  });
+
+  useEffect(() => {
+    const handleOutsideClick = (event: MouseEvent) => {
+      if (brandWrapperRef.current && !brandWrapperRef.current.contains(event.target as Node)) {
+        setBrandDropdownOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleOutsideClick);
+    return () => document.removeEventListener('mousedown', handleOutsideClick);
+  }, []);
+  const [recentBrands, setRecentBrands] = useState<string[]>(() => {
+    try {
+      const saved = localStorage.getItem('kd_recent_brands');
+      return saved ? JSON.parse(saved) : [];
+    } catch {
+      return [];
+    }
+  });
+
+  const rememberSelectedBrand = (brandName: string) => {
+    const clean = brandName.trim();
+    if (!clean) return;
+    setLastUsedBrand(clean);
+    try {
+      localStorage.setItem('kd_last_brand', clean);
+      const updated = [clean, ...recentBrands.filter(b => b.toLowerCase() !== clean.toLowerCase())].slice(0, 5);
+      setRecentBrands(updated);
+      localStorage.setItem('kd_recent_brands', JSON.stringify(updated));
+    } catch {}
+  };
+
+  const allBrandSuggestions = React.useMemo(() => {
+    const curated = [
+      'Aashirvaad', 'Amul', 'Bikaji', 'Britannia', 'Cadbury', 'Catch', 'Colgate',
+      'Cycle Pure', 'Daawat', 'Dabur', 'Dettol', 'Dhara', 'Dove', 'Everest',
+      'Farmley', 'Fortune', "Haldiram's", 'Happilo', 'Harpic', 'India Gate',
+      'ITC Master Chef', 'KD Choice', 'KD Supermarket', "Kellogg's", 'Kissan',
+      'Kurkure', "Lay's", 'Lifebuoy', 'Lizol', 'Local Selection', 'Lux', 'Madhur',
+      'MamyPoko', 'Mangaldeep', 'MDH', 'Mother Dairy', 'MTR', 'Nescafe', 'Nestle',
+      'Nestle Maggi', 'Nutraj', 'Pampers', 'Parle', 'Patanjali', 'Pepsodent',
+      'Real', 'Saffola', 'Scotch-Brite', 'Sunfeast', 'Surf Excel', 'Tata',
+      'Tata Sampann', 'Tata Tea', 'Tide', 'Tropicana', 'Unibic', 'Vim', 'Whole / Loose'
+    ];
+    const map = new Map<string, string>();
+    curated.forEach(b => map.set(b.toLowerCase(), b));
+    products.forEach(p => {
+      const b = p.brand?.trim();
+      if (b && !map.has(b.toLowerCase())) {
+        map.set(b.toLowerCase(), b);
+      }
+    });
+    if (lastUsedBrand && !map.has(lastUsedBrand.toLowerCase())) {
+      map.set(lastUsedBrand.toLowerCase(), lastUsedBrand);
+    }
+    return Array.from(map.values()).sort((a, b) => a.localeCompare(b));
+  }, [products, lastUsedBrand]);
+
+  const filteredBrandSuggestions = React.useMemo(() => {
+    const q = productForm.brand.trim().toLowerCase();
+    if (!q) return allBrandSuggestions;
+    return allBrandSuggestions.filter(b => b.toLowerCase().includes(q));
+  }, [allBrandSuggestions, productForm.brand]);
 
   const handleImageFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -543,8 +618,10 @@ export const AdminDashboard: React.FC = () => {
         return;
       }
       const finalCategory = productForm.category || ALL_STORE_CATEGORIES[0];
+      const finalBrand = productForm.brand.trim() || lastUsedBrand || 'KD Supermarket';
       const finalForm = {
         ...productForm,
+        brand: finalBrand,
         category: finalCategory,
         image: productForm.image || 'https://images.unsplash.com/photo-1542838132-92c53300491e?auto=format&fit=crop&w=600&q=80',
         price: Number(productForm.price) || 10,
@@ -561,6 +638,8 @@ export const AdminDashboard: React.FC = () => {
         setProducts(prev => [created, ...prev]);
         showToast('New product added to store catalogue! 🛒', 'success');
       }
+      rememberSelectedBrand(finalBrand);
+      setBrandDropdownOpen(false);
       setIsProductModalOpen(false);
       setEditingProduct(null);
     } catch (e: any) {
@@ -1794,7 +1873,7 @@ export const AdminDashboard: React.FC = () => {
                 setEditingProduct(null);
                 setProductForm({
                   name: '',
-                  brand: 'KD Supermarket',
+                  brand: '',
                   category: 'Rice, Atta & Grains',
                   packSize: '1 kg',
                   price: 100,
@@ -1805,6 +1884,7 @@ export const AdminDashboard: React.FC = () => {
                   description: 'Fresh quality grocery store item.',
                   image: ''
                 });
+                setBrandDropdownOpen(false);
                 setImageInputMode('upload');
                 setIsProductModalOpen(true);
               }}
@@ -2601,16 +2681,184 @@ export const AdminDashboard: React.FC = () => {
                 />
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block font-bold mb-1">Brand</label>
-                  <input
-                    type="text"
-                    required
-                    value={productForm.brand}
-                    onChange={(e) => setProductForm({ ...productForm, brand: e.target.value })}
-                    className="w-full px-3 py-2 border rounded-xl"
-                  />
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div ref={brandWrapperRef} className="relative">
+                  <div className="flex items-center justify-between gap-1 mb-1">
+                    <label className="block font-bold">Brand *</label>
+                    {lastUsedBrand && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setProductForm({ ...productForm, brand: lastUsedBrand });
+                          rememberSelectedBrand(lastUsedBrand);
+                          setBrandDropdownOpen(false);
+                        }}
+                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-100 hover:bg-amber-200 text-amber-900 border border-amber-300 text-[10px] font-extrabold transition-colors max-w-[150px] truncate"
+                        title={`Use last chosen brand: ${lastUsedBrand}`}
+                      >
+                        <History className="w-2.5 h-2.5 flex-shrink-0" />
+                        <span className="truncate">Last: {lastUsedBrand}</span>
+                      </button>
+                    )}
+                  </div>
+
+                  <div className="relative flex items-center">
+                    <input
+                      type="text"
+                      required
+                      placeholder="Type or choose brand..."
+                      value={productForm.brand}
+                      onFocus={() => setBrandDropdownOpen(true)}
+                      onChange={(e) => {
+                        setProductForm({ ...productForm, brand: e.target.value });
+                        setBrandDropdownOpen(true);
+                      }}
+                      className="w-full pl-3 pr-14 py-2 border rounded-xl bg-white focus:border-forest focus:outline-none"
+                    />
+                    <div className="absolute right-1.5 flex items-center gap-0.5">
+                      {productForm.brand && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setProductForm({ ...productForm, brand: '' });
+                            setBrandDropdownOpen(true);
+                          }}
+                          className="p-1 text-charcoal-muted hover:text-red-600 rounded-md hover:bg-gray-100"
+                          title="Clear brand"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => setBrandDropdownOpen(prev => !prev)}
+                        className="p-1 text-charcoal-muted hover:text-forest rounded-md hover:bg-gray-100"
+                        title="Show all brand suggestions"
+                      >
+                        <ChevronDown className={`w-4 h-4 transition-transform ${brandDropdownOpen ? 'rotate-180' : ''}`} />
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Quick Brand Chips */}
+                  <div className="flex flex-wrap gap-1 mt-1.5">
+                    {Array.from(
+                      new Set([
+                        ...(lastUsedBrand ? [lastUsedBrand] : []),
+                        ...recentBrands,
+                        'KD Supermarket',
+                        'Tata Sampann',
+                        'Aashirvaad',
+                        'Amul',
+                        'Fortune',
+                        'Farmley'
+                      ])
+                    )
+                      .slice(0, 6)
+                      .map((b) => {
+                        const isLast = lastUsedBrand && b.toLowerCase() === lastUsedBrand.toLowerCase();
+                        const isSelected = productForm.brand.trim().toLowerCase() === b.toLowerCase();
+                        return (
+                          <button
+                            type="button"
+                            key={b}
+                            onClick={() => {
+                              setProductForm({ ...productForm, brand: b });
+                              rememberSelectedBrand(b);
+                              setBrandDropdownOpen(false);
+                            }}
+                            className={`px-1.5 py-0.5 rounded text-[10px] border transition-colors ${
+                              isSelected
+                                ? 'bg-forest text-white border-forest font-bold'
+                                : isLast
+                                  ? 'bg-amber-50 text-amber-900 border-amber-300 font-bold hover:bg-amber-100'
+                                  : 'bg-white text-charcoal-muted hover:bg-gray-100'
+                            }`}
+                          >
+                            {isLast ? `⭐ ${b}` : b}
+                          </button>
+                        );
+                      })}
+                  </div>
+
+                  {/* All Brands Suggestion Dropdown */}
+                  {brandDropdownOpen && (
+                    <div className="absolute left-0 right-0 mt-1 bg-white border border-gray-200 rounded-xl shadow-2xl z-40 max-h-52 overflow-y-auto divide-y divide-gray-100">
+                      {lastUsedBrand && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setProductForm({ ...productForm, brand: lastUsedBrand });
+                            rememberSelectedBrand(lastUsedBrand);
+                            setBrandDropdownOpen(false);
+                          }}
+                          className="w-full text-left px-3 py-2 bg-amber-50 hover:bg-amber-100 text-amber-900 font-extrabold flex items-center justify-between gap-2 text-xs sticky top-0 z-10 border-b border-amber-200"
+                        >
+                          <span className="flex items-center gap-1.5 truncate">
+                            <History className="w-3.5 h-3.5 text-amber-700 flex-shrink-0" />
+                            <span className="truncate">{lastUsedBrand}</span>
+                          </span>
+                          <span className="px-1.5 py-0.5 bg-amber-200/80 text-amber-950 rounded text-[9px] font-black uppercase flex-shrink-0">
+                            Last Used
+                          </span>
+                        </button>
+                      )}
+
+                      {productForm.brand.trim() &&
+                        !allBrandSuggestions.some(
+                          (b) => b.toLowerCase() === productForm.brand.trim().toLowerCase()
+                        ) && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const typed = productForm.brand.trim();
+                              setProductForm({ ...productForm, brand: typed });
+                              rememberSelectedBrand(typed);
+                              setBrandDropdownOpen(false);
+                            }}
+                            className="w-full text-left px-3 py-2 bg-emerald-50 hover:bg-emerald-100 text-forest font-bold text-xs flex items-center gap-1.5"
+                          >
+                            <Plus className="w-3.5 h-3.5 flex-shrink-0" />
+                            <span>Use typed brand: "{productForm.brand.trim()}"</span>
+                          </button>
+                        )}
+
+                      <div className="py-1">
+                        <p className="px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-charcoal-muted bg-gray-50">
+                          All Brand Suggestions ({filteredBrandSuggestions.length})
+                        </p>
+                        {filteredBrandSuggestions.length === 0 ? (
+                          <p className="px-3 py-2 text-[11px] text-charcoal-muted">
+                            No matching brand — keep typing to add custom brand.
+                          </p>
+                        ) : (
+                          filteredBrandSuggestions.map((brandName) => {
+                            const isSelected =
+                              productForm.brand.trim().toLowerCase() === brandName.toLowerCase();
+                            return (
+                              <button
+                                type="button"
+                                key={brandName}
+                                onClick={() => {
+                                  setProductForm({ ...productForm, brand: brandName });
+                                  rememberSelectedBrand(brandName);
+                                  setBrandDropdownOpen(false);
+                                }}
+                                className={`w-full text-left px-3 py-1.5 text-xs flex items-center justify-between transition-colors ${
+                                  isSelected
+                                    ? 'bg-forest text-white font-bold'
+                                    : 'text-charcoal hover:bg-ivory'
+                                }`}
+                              >
+                                <span className="truncate">{brandName}</span>
+                                {isSelected && <Check className="w-3.5 h-3.5 flex-shrink-0" />}
+                              </button>
+                            );
+                          })
+                        )}
+                      </div>
+                    </div>
+                  )}
                 </div>
                 <div>
                   <label className="block font-bold mb-1">Weight / Pack Size (e.g. 500 g, 1 kg)</label>
