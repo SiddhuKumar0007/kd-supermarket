@@ -131,9 +131,9 @@ function getLocalSettings(): StoreSettings {
     storeTimings: "Open 7 Days a week: 7:30 AM – 9:30 PM",
     minOrderValue: 199,
     deliveryFee: 30,
-    freeDeliveryThreshold: 499,
+    freeDeliveryThreshold: 999,
     deliveryAreas: ["Tirhut Colony", "State Bank More", "Madhubani Town (847211)"],
-    announcementText: "🎉 Free Home Delivery on orders above ₹499 in Madhubani Town! Call/WhatsApp: +91 98113 40853",
+    announcementText: "🎉 Free Home Delivery on orders above ₹999 in Madhubani Town! Call/WhatsApp: +91 98113 40853",
     razorpayKeyId: "rzp_test_KDSupermarket847211",
     isRazorpayTestMode: true,
     codEnabled: true,
@@ -182,6 +182,13 @@ function parseGoogleJwt(credential: string): { email?: string; name?: string; pi
 }
 
 export const api = {
+  // Fast Instant Cache Readers (for 0ms Stale-While-Revalidate render)
+  getCachedCategories: (): Category[] => getLocalCategories(),
+  getCachedProducts: (): Product[] => getLocalProducts(),
+  getCachedOrders: (): Order[] => getLocalOrders(),
+  getCachedSettings: (): StoreSettings => getLocalSettings(),
+  getCachedCoupons: (): PromoCode[] => getLocalCoupons(),
+
   // Categories
   async getCategories(): Promise<Category[]> {
     try {
@@ -220,8 +227,11 @@ export const api = {
       const res = await fetch(`${API_BASE}/products?${query.toString()}`);
       if (res.ok) {
         const data = await res.json();
-        if (Array.isArray(data) && data.length > 0) {
-          saveLocalProducts(data);
+        if (Array.isArray(data)) {
+          const isUnfiltered = !params?.category && !params?.search && !params?.tag && !params?.inStock && params?.minPrice === undefined && params?.maxPrice === undefined;
+          if (isUnfiltered) {
+            saveLocalProducts(data);
+          }
           return data;
         }
       }
@@ -540,7 +550,10 @@ export const api = {
       const res = await fetch(`${API_BASE}/settings`);
       if (res.ok) {
         const data = await res.json();
-        if (data && data.storeName) return data;
+        if (data && data.storeName) {
+          saveLocalSettings(data);
+          return data;
+        }
       }
     } catch (err) {}
     return getLocalSettings();

@@ -64,13 +64,24 @@ export const TrackOrderPage: React.FC = () => {
     }
   }, []);
 
-  // Live Auto-Sync: Polls every 4 seconds so customer sees admin updates in real-time
+  // Live Auto-Sync: Polls every 2 seconds + instant refresh on tab focus
   useEffect(() => {
     if (!order || order.orderStatus === 'Delivered' || order.orderStatus === 'Cancelled') return;
     const interval = setInterval(() => {
       fetchOrder(order.id, true);
-    }, 4000);
-    return () => clearInterval(interval);
+    }, 2000);
+    const handleVisibilityOrFocus = () => {
+      if (document.visibilityState === 'visible') {
+        fetchOrder(order.id, true);
+      }
+    };
+    window.addEventListener('focus', handleVisibilityOrFocus);
+    document.addEventListener('visibilitychange', handleVisibilityOrFocus);
+    return () => {
+      clearInterval(interval);
+      window.removeEventListener('focus', handleVisibilityOrFocus);
+      document.removeEventListener('visibilitychange', handleVisibilityOrFocus);
+    };
   }, [order?.id, order?.orderStatus]);
 
   const handleSearch = (e: React.FormEvent) => {

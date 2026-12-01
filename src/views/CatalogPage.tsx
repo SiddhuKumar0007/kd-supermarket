@@ -24,9 +24,9 @@ export const CatalogPage: React.FC = () => {
     setCurrentView 
   } = useStore();
 
-  const [products, setProducts] = useState<Product[]>([]);
-  const [categories, setCategories] = useState<Category[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [products, setProducts] = useState<Product[]>(() => api.getCachedProducts());
+  const [categories, setCategories] = useState<Category[]>(() => api.getCachedCategories());
+  const [loading, setLoading] = useState(() => api.getCachedProducts().length === 0);
 
   // Filters
   const [selectedBrand, setSelectedBrand] = useState<string>('all');
@@ -38,7 +38,7 @@ export const CatalogPage: React.FC = () => {
   useEffect(() => {
     async function fetchData() {
       try {
-        setLoading(true);
+        if (products.length === 0) setLoading(true);
         const [cats, prods] = await Promise.all([
           api.getCategories(),
           api.getProducts({

@@ -812,11 +812,14 @@ export default async function handler(req, res) {
       const productsCol = db.collection('products');
       const categoriesCol = db.collection('categories');
 
-      const orders = await ordersCol.find({}).toArray();
-      const totalProducts = await productsCol.countDocuments({});
-      const totalCategories = await categoriesCol.countDocuments({});
+      const [orders, totalProducts, totalCategories, lowStockCount] = await Promise.all([
+        ordersCol.find({}).toArray(),
+        productsCol.countDocuments({}),
+        categoriesCol.countDocuments({}),
+        productsCol.countDocuments({ stock: { $lte: 15 } })
+      ]);
 
-            const totalOrders = orders.length;
+      const totalOrders = orders.length;
       
       // IST-aware date strings (YYYY-MM-DD)
       const todayStr = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
@@ -858,7 +861,6 @@ export default async function handler(req, res) {
       const preparingCount = orders.filter(o => o.orderStatus === 'Preparing Your Order' || o.orderStatus === 'Order Confirmed').length;
       const outForDeliveryCount = orders.filter(o => o.orderStatus === 'Out for Delivery' || o.orderStatus === 'Ready for Dispatch').length;
       const deliveredCount = orders.filter(o => o.orderStatus === 'Delivered').length;
-      const lowStockCount = await productsCol.countDocuments({ stock: { $lte: 15 } });
 
       // Month-by-Month Archive & Completed Breakdown
       const monthlyMap = {};

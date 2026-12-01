@@ -31,9 +31,9 @@ import { Product, Category } from '../types';
 
 export const HomePage: React.FC = () => {
   const { setCurrentView, setSelectedCategory, settings, selectedLocation } = useStore();
-  const [products, setProducts] = useState<Product[]>([]);
-  const [categories, setCategories] = useState<Category[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [products, setProducts] = useState<Product[]>(() => api.getCachedProducts());
+  const [categories, setCategories] = useState<Category[]>(() => api.getCachedCategories());
+  const [loading, setLoading] = useState(() => api.getCachedProducts().length === 0);
   
   // Hero Carousel State
   const [activeSlide, setActiveSlide] = useState(0);
@@ -161,7 +161,7 @@ export const HomePage: React.FC = () => {
   useEffect(() => {
     async function loadData() {
       try {
-        setLoading(true);
+        if (products.length === 0) setLoading(true);
         const [prods, cats] = await Promise.all([
           api.getProducts(),
           api.getCategories()
@@ -175,6 +175,15 @@ export const HomePage: React.FC = () => {
       }
     }
     loadData();
+    const onFocusSync = () => {
+      if (document.visibilityState === 'visible') loadData();
+    };
+    window.addEventListener('focus', onFocusSync);
+    document.addEventListener('visibilitychange', onFocusSync);
+    return () => {
+      window.removeEventListener('focus', onFocusSync);
+      document.removeEventListener('visibilitychange', onFocusSync);
+    };
   }, []);
 
   const bestSellers = products.filter(p => p.tags?.includes('bestseller')).slice(0, 8);

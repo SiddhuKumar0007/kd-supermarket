@@ -118,37 +118,8 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     };
   }, []);
 
-  // Settings
-  const [settings, setSettings] = useState<StoreSettings>({
-    storeName: "KD SUPERMARKET",
-    storeTagline: "Your Everyday Essentials, Delivered with Ease!",
-    storeType: "General Store / Supermarket / Grocery",
-    address: "STATE BANK MORE, Watson High School, Tirhut Colony, Madhubani, Bihar 847211",
-    whatsappNumber: "+91 98113 40853",
-    whatsappRaw: "919811340853",
-    googleRating: 4.8,
-    googleReviewsCount: 31,
-    googleMapsUrl: "https://maps.google.com/?q=STATE+BANK+MORE+Watson+High+School+Tirhut+Colony+Madhubani+Bihar+847211",
-    storeTimings: "Open 7 Days a week: 7:30 AM – 9:30 PM",
-    minOrderValue: 199,
-    deliveryFee: 30,
-    freeDeliveryThreshold: 999,
-    deliveryAreas: [
-      "Tirhut Colony",
-      "State Bank More",
-      "Watson High School Road",
-      "Babu Saheb Colony",
-      "Suratganj",
-      "Station Road",
-      "Collectorate Area",
-      "Madhubani Town (847211)"
-    ],
-    announcementText: "🎉 Free Home Delivery on orders above ₹999 in Madhubani Town! Call/WhatsApp: +91 98113 40853",
-    razorpayKeyId: "rzp_test_KDSupermarket847211",
-    isRazorpayTestMode: true,
-    codEnabled: true,
-    whatsappOrderingEnabled: true
-  });
+  // Settings (pre-hydrated from cache for 0ms startup, then synced live)
+  const [settings, setSettings] = useState<StoreSettings>(() => api.getCachedSettings());
 
   const refreshSettings = async () => {
     try {

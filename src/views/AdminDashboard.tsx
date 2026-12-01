@@ -78,13 +78,13 @@ export const AdminDashboard: React.FC = () => {
   // Active Admin Tab
   const [activeTab, setActiveTab] = useState<'overview' | 'orders' | 'products' | 'inventory' | 'categories' | 'coupons' | 'settings'>('products');
 
-  // Dashboard Data
+  // Dashboard Data (pre-hydrated from cache for instant 0ms refresh)
   const [stats, setStats] = useState<any>(null);
-  const [orders, setOrders] = useState<Order[]>([]);
-  const [products, setProducts] = useState<Product[]>([]);
-  const [categories, setCategories] = useState<Category[]>([]);
-  const [coupons, setCoupons] = useState<PromoCode[]>([]);
-  const [adminSettings, setAdminSettings] = useState<StoreSettings | null>(null);
+  const [orders, setOrders] = useState<Order[]>(() => api.getCachedOrders());
+  const [products, setProducts] = useState<Product[]>(() => api.getCachedProducts());
+  const [categories, setCategories] = useState<Category[]>(() => api.getCachedCategories());
+  const [coupons, setCoupons] = useState<PromoCode[]>(() => api.getCachedCoupons());
+  const [adminSettings, setAdminSettings] = useState<StoreSettings | null>(() => api.getCachedSettings());
   const [loading, setLoading] = useState(false);
 
   // Session Expiry Detection
@@ -281,9 +281,13 @@ export const AdminDashboard: React.FC = () => {
     reader.readAsDataURL(file);
   };
 
-  const loadAdminData = async () => {
+  const isSyncingRef = React.useRef(false);
+
+  const loadAdminData = async (silent: boolean = false) => {
+    if (isSyncingRef.current) return;
+    isSyncingRef.current = true;
     try {
-      setLoading(true);
+      if (!silent) setLoading(true);
       const [statsData, ordersData, prodsData, catsData, settingsData, couponsData] = await Promise.all([
         api.getAdminStats(),
         api.getOrders(),
@@ -301,15 +305,27 @@ export const AdminDashboard: React.FC = () => {
     } catch (err) {
       console.error('Error fetching admin data', err);
     } finally {
-      setLoading(false);
+      isSyncingRef.current = false;
+      if (!silent) setLoading(false);
     }
   };
 
   useEffect(() => {
-    loadAdminData();
+    loadAdminData(true);
     const handleExpired = () => setSessionExpired(true);
+    const handleFocusSync = () => {
+      if (document.visibilityState === 'visible') {
+        loadAdminData(true);
+      }
+    };
     window.addEventListener('kd-admin-session-expired', handleExpired);
-    return () => window.removeEventListener('kd-admin-session-expired', handleExpired);
+    window.addEventListener('focus', handleFocusSync);
+    document.addEventListener('visibilitychange', handleFocusSync);
+    return () => {
+      window.removeEventListener('kd-admin-session-expired', handleExpired);
+      window.removeEventListener('focus', handleFocusSync);
+      document.removeEventListener('visibilitychange', handleFocusSync);
+    };
   }, []);
 
   // Alert sound selection: 'chime' (Swiggy/Zomato Store Chime - pleasant & loud), 'bell' (Temple Ding-Dong), 'trill' (POS Trill), 'siren' (Police Siren)
@@ -462,9 +478,12 @@ export const AdminDashboard: React.FC = () => {
     };
   }, [isAlarmRinging, alarmTone]);
 
-  // Periodic polling every 5 seconds for new orders
+  // Fast live polling every 2 seconds for instant order updates (with overlap guard)
+  const isOrderPollingRef = React.useRef(false);
   useEffect(() => {
     const interval = setInterval(async () => {
+      if (document.visibilityState !== 'visible' || isOrderPollingRef.current) return;
+      isOrderPollingRef.current = true;
       try {
         const freshOrders = await api.getOrders();
         setOrders(prev => {
@@ -472,12 +491,14 @@ export const AdminDashboard: React.FC = () => {
           const freshPlaced = freshOrders.filter(o => o.orderStatus === 'Order Placed');
           const hasBrandNew = freshPlaced.some(o => !prevPlacedIds.includes(o.id));
           if (hasBrandNew) {
-            setIsAlarmSilenced(false); // Unsilenec immediately for brand new incoming order!
+            setIsAlarmSilenced(false); // Unsilence immediately for brand new incoming order!
           }
           return freshOrders;
         });
-      } catch (e) {}
-    }, 5000);
+      } catch (e) {} finally {
+        isOrderPollingRef.current = false;
+      }
+    }, 2000);
     return () => clearInterval(interval);
   }, []);
 
@@ -951,12 +972,12 @@ export const AdminDashboard: React.FC = () => {
           </div>
 
           <button
-            onClick={loadAdminData}
+            onClick={() => loadAdminData(false)}
             className="p-2 bg-white/10 hover:bg-white/20 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-colors"
-            title="Refresh All Data"
+            title="Live auto-refresh every 2s — click for instant sync"
           >
             <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
-            <span>Sync</span>
+            <span>⚡ Live (2s)</span>
           </button>
 
           {/* Sound Tone Selector & Test Button */}
