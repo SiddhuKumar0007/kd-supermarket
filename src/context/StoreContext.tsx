@@ -362,6 +362,30 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     showToast('Logged out successfully', 'info');
   };
 
+  // Validate stored admin JWT token on mount so expired/fallback sessions don't silently fail
+  useEffect(() => {
+    if (!user || !isStoreAdmin(user)) return;
+    const token = localStorage.getItem('kd_token');
+    let valid = false;
+    if (token && token.split('.').length === 3) {
+      try {
+        const payloadB64 = token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/');
+        const pad = payloadB64.length % 4;
+        const padded = pad ? payloadB64 + '='.repeat(4 - pad) : payloadB64;
+        const payload = JSON.parse(atob(padded));
+        if (!payload.exp || payload.exp * 1000 > Date.now()) {
+          valid = true;
+        }
+      } catch {}
+    }
+    if (!valid) {
+      setUser(null);
+      localStorage.removeItem('kd_user');
+      localStorage.removeItem('kd_token');
+      showToast('Admin login session expired. Please sign in with Google again.', 'info');
+    }
+  }, []);
+
   // Location Selector
   const locationsList = [
     "Tirhut Colony, Madhubani",

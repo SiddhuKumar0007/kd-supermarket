@@ -1,4 +1,5 @@
 import crypto from 'crypto';
+import { ObjectId } from 'mongodb';
 import { OAuth2Client } from 'google-auth-library';
 import { getDb } from '../server/db.js';
 
@@ -22,7 +23,7 @@ function base64UrlDecode(str) {
   return Buffer.from(base64, 'base64').toString('utf8');
 }
 
-function createJwt(payload, expiresInMs = 7 * 24 * 60 * 60 * 1000) {
+function createJwt(payload, expiresInMs = 90 * 24 * 60 * 60 * 1000) {
   const header = { alg: 'HS256', typ: 'JWT' };
   const exp = Math.floor((Date.now() + expiresInMs) / 1000);
   const fullPayload = { ...payload, exp };
@@ -147,7 +148,7 @@ function sendJson(res, statusCode, data) {
     res.statusCode = statusCode;
   }
   res.setHeader('Content-Type', 'application/json');
-  applyCorsAndHeaders({ headers: {} }, res);
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
 
   if (typeof res.json === 'function') {
     res.json(data);
@@ -400,10 +401,11 @@ export default async function handler(req, res) {
     const productMatch = pathname.match(/^\/api\/products\/([^/]+)$/);
     if (productMatch) {
       const col = db.collection('products');
-      const id = productMatch[1];
+      const id = decodeURIComponent(productMatch[1]);
+      const query = ObjectId.isValid(id) ? { $or: [{ id }, { _id: new ObjectId(id) }] } : { id };
 
       if (method === 'GET') {
-        const prod = await col.findOne({ id });
+        const prod = await col.findOne(query);
         if (!prod) return sendJson(res, 404, { error: 'Product not found' });
         const related = await col.find({ category: prod.category, id: { $ne: prod.id } }).limit(4).toArray();
         return sendJson(res, 200, { ...prod, related });
@@ -413,16 +415,17 @@ export default async function handler(req, res) {
         if (!requireAdmin(req, res)) return;
         const updates = await parseBody(req);
         delete updates._id;
-        await col.updateOne({ id }, { $set: updates });
-        const updated = await col.findOne({ id });
+        await col.updateOne(query, { $set: updates });
+        const updated = await col.findOne(query);
+        if (!updated) return sendJson(res, 404, { error: 'Product not found' });
         return sendJson(res, 200, updated);
       }
 
       if (method === 'DELETE') {
         if (!requireAdmin(req, res)) return;
-        const doc = await col.findOne({ id });
+        const doc = await col.findOne(query);
         if (!doc) return sendJson(res, 404, { error: 'Product not found' });
-        await col.deleteOne({ id });
+        await col.deleteOne(query);
         return sendJson(res, 200, { success: true, removed: doc });
       }
     }

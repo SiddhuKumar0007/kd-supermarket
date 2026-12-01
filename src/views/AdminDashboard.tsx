@@ -85,6 +85,9 @@ export const AdminDashboard: React.FC = () => {
   const [adminSettings, setAdminSettings] = useState<StoreSettings | null>(null);
   const [loading, setLoading] = useState(false);
 
+  // Session Expiry Detection
+  const [sessionExpired, setSessionExpired] = useState(false);
+
   // Live Order Alarm & Master Switch States
   const [isAlarmSilenced, setIsAlarmSilenced] = useState(false);
   const [acknowledgedOrderIds, setAcknowledgedOrderIds] = useState<string[]>([]);
@@ -229,6 +232,9 @@ export const AdminDashboard: React.FC = () => {
 
   useEffect(() => {
     loadAdminData();
+    const handleExpired = () => setSessionExpired(true);
+    window.addEventListener('kd-admin-session-expired', handleExpired);
+    return () => window.removeEventListener('kd-admin-session-expired', handleExpired);
   }, []);
 
   // Alert sound selection: 'chime' (Swiggy/Zomato Store Chime - pleasant & loud), 'bell' (Temple Ding-Dong), 'trill' (POS Trill), 'siren' (Police Siren)
@@ -612,10 +618,14 @@ export const AdminDashboard: React.FC = () => {
 
   // Delete product
   const handleDeleteProduct = async (id: string) => {
-    if (window.confirm('Are you sure you want to delete this product?')) {
+    if (!window.confirm('Are you sure you want to delete this product?')) return;
+    try {
       await api.deleteProduct(id);
       setProducts(prev => prev.filter(p => p.id !== id));
-      showToast('Product removed from store catalogue', 'info');
+      showToast('Product permanently deleted from database! 🗑️', 'info');
+    } catch (e: any) {
+      console.error('Failed to delete product', e);
+      showToast(e.message || 'Failed to delete product. Please re-login with Google.', 'error');
     }
   };
 
@@ -915,6 +925,31 @@ export const AdminDashboard: React.FC = () => {
           </button>
         </div>
       </div>
+
+      {/* ⚠️ ADMIN SESSION EXPIRED WARNING */}
+      {sessionExpired && (
+        <div className="bg-red-50 border-2 border-red-300 rounded-2xl p-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 shadow-md">
+          <div className="flex items-center gap-3">
+            <AlertTriangle className="w-6 h-6 text-red-600 flex-shrink-0" />
+            <div>
+              <p className="text-sm font-black text-red-900">Admin Login Session Expired!</p>
+              <p className="text-xs text-red-700">
+                Changes or product deletions cannot be saved until you sign in again with Google.
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              logout();
+              setIsAuthModalOpen(true);
+            }}
+            className="px-4 py-2 bg-red-600 hover:bg-red-700 text-white rounded-xl text-xs font-black shadow-sm flex-shrink-0"
+          >
+            Re-Login with Google ➔
+          </button>
+        </div>
+      )}
 
       {/* 🚨 ACTIVE ORDER ALARM & NOTIFICATION BANNER */}
       {unconfirmedOrders.length > 0 && (

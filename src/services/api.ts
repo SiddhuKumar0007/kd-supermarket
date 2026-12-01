@@ -11,6 +11,24 @@ export function getAuthHeaders(): Record<string, string> {
   };
 }
 
+async function parseApiError(res: Response, fallback: string): Promise<string> {
+  if (res.status === 401 && typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('kd-admin-session-expired'));
+  }
+  try {
+    const err = await res.json();
+    if (res.status === 401) {
+      return err?.error || 'Admin session expired! Please Log Out and Google Login again.';
+    }
+    return err?.error || err?.message || fallback;
+  } catch {
+    if (res.status === 401) {
+      return 'Admin session expired! Please Log Out and Google Login again.';
+    }
+    return `${fallback} (HTTP ${res.status})`;
+  }
+}
+
 // --- Local Resilient Storage Helpers ---
 function getLocalCategories(): Category[] {
   try {
@@ -317,17 +335,16 @@ export const api = {
         saveLocalProducts([saved, ...prods]);
         return saved;
       }
-    } catch (e) {}
-
-    const prods = getLocalProducts();
-    const updatedList = [newProduct, ...prods];
-    saveLocalProducts(updatedList);
-    return newProduct;
+      throw new Error(await parseApiError(res, 'Failed to add product to database'));
+    } catch (e: any) {
+      console.error('Error adding product:', e);
+      throw e;
+    }
   },
 
   async updateProduct(id: string, updates: Partial<Product>): Promise<Product> {
     try {
-      const res = await fetch(`${API_BASE}/products/${id}`, {
+      const res = await fetch(`${API_BASE}/products/${encodeURIComponent(id)}`, {
         method: 'PUT',
         headers: getAuthHeaders(),
         body: JSON.stringify(updates),
@@ -344,29 +361,29 @@ export const api = {
         saveLocalProducts(prods);
         return saved;
       }
-    } catch (e) {}
-
-    const prods = getLocalProducts();
-    const idx = prods.findIndex(p => p.id === id);
-    if (idx !== -1) {
-      prods[idx] = { ...prods[idx], ...updates };
-      saveLocalProducts(prods);
-      return prods[idx];
+      throw new Error(await parseApiError(res, 'Failed to update product in database'));
+    } catch (e: any) {
+      console.error('Error updating product:', e);
+      throw e;
     }
-    return { id, ...updates } as Product;
   },
 
   async deleteProduct(id: string): Promise<boolean> {
     try {
-      await fetch(`${API_BASE}/products/${id}`, {
+      const res = await fetch(`${API_BASE}/products/${encodeURIComponent(id)}`, {
         method: 'DELETE',
         headers: getAuthHeaders(),
       });
-    } catch (e) {}
-
-    const prods = getLocalProducts().filter(p => p.id !== id);
-    saveLocalProducts(prods);
-    return true;
+      if (res.ok) {
+        const prods = getLocalProducts().filter(p => p.id !== id);
+        saveLocalProducts(prods);
+        return true;
+      }
+      throw new Error(await parseApiError(res, 'Failed to delete product from database'));
+    } catch (e: any) {
+      console.error('Error deleting product:', e);
+      throw e;
+    }
   },
 
   async uploadProductImage(dataUrl: string, filename?: string): Promise<{ success: boolean; url: string; filename: string }> {
@@ -497,7 +514,7 @@ export const api = {
 
   async updateOrderStatus(id: string, status: string, note?: string, paymentStatus?: string): Promise<Order> {
     try {
-      const res = await fetch(`${API_BASE}/orders/${id}/status`, {
+      const res = await fetch(`${API_BASE}/orders/${encodeURIComponent(id)}/status`, {
         method: 'PATCH',
         headers: getAuthHeaders(),
         body: JSON.stringify({ status, note, paymentStatus }),
@@ -510,23 +527,11 @@ export const api = {
         saveLocalOrders(orders);
         return saved;
       }
-    } catch (e) {}
-
-    const orders = getLocalOrders();
-    const idx = orders.findIndex(o => o.id === id);
-    if (idx !== -1) {
-      orders[idx].orderStatus = status as any;
-      if (paymentStatus) orders[idx].paymentStatus = paymentStatus as any;
-      if (!orders[idx].statusHistory) orders[idx].statusHistory = [];
-      orders[idx].statusHistory.push({
-        status,
-        timestamp: new Date().toISOString(),
-        note: note || `Order updated to ${status}`
-      });
-      saveLocalOrders(orders);
-      return orders[idx];
+      throw new Error(await parseApiError(res, 'Failed to update order status'));
+    } catch (e: any) {
+      console.error('Error updating order status:', e);
+      throw e;
     }
-    throw new Error('Order not found');
   },
 
   // Store Settings
@@ -554,11 +559,11 @@ export const api = {
         saveLocalSettings(updated);
         return updated;
       }
-    } catch (e) {}
-    const current = getLocalSettings();
-    const updated = { ...current, ...updates };
-    saveLocalSettings(updated);
-    return updated;
+      throw new Error(await parseApiError(res, 'Failed to save store settings'));
+    } catch (e: any) {
+      console.error('Error updating store settings:', e);
+      throw e;
+    }
   },
 
   // Admin Stats
@@ -567,6 +572,9 @@ export const api = {
       const res = await fetch(`${API_BASE}/admin/stats`, {
         headers: getAuthHeaders()
       });
+      if (res.status === 401) {
+        await parseApiError(res, 'Admin session expired');
+      }
       if (res.ok) {
         const data = await res.json();
         if (data && data.totalOrders !== undefined) return data;
